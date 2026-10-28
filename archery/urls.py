@@ -25,6 +25,14 @@ if settings.ENABLE_OIDC:  # pragma: no cover
         path("oidc/", include("mozilla_django_oidc.urls")),
     ]
 
+if settings.ENABLE_QINIU_SSO:  # pragma: no cover
+    from common.authenticate.qiniu_sso import qiniu_callback, qiniu_login
+
+    urlpatterns += [
+        path("qiniu-sso/login/", qiniu_login, name="qiniu-sso-login"),
+        path("qiniu-sso/callback/", qiniu_callback, name="qiniu-sso-callback"),
+    ]
+
 if settings.ENABLE_DINGDING:  # pragma: no cover
     urlpatterns += [
         path("dingding/", include("django_auth_dingding.urls")),

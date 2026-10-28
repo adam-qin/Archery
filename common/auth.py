@@ -213,4 +213,8 @@ def sign_out(request):
         return HttpResponseRedirect(
             redirect_to="https://login.dingtalk.com/oauth2/logout"
         )
+    if settings.ENABLE_QINIU_SSO:
+        from common.authenticate.qiniu_sso import qiniu_logout_url
+
+        return HttpResponseRedirect(qiniu_logout_url(request))
     return HttpResponseRedirect(reverse("sql:login"))

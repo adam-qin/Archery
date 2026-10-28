@@ -29,12 +29,16 @@
                 <div class="form-group">
                     <a class="btn btn-primary btn-block" role="button" href="/oidc/authenticate/">{{ oidc_btn_name }}</a>
                 </div>
+            {% elif qiniu_sso_enabled %}
+                <div class="form-group">
+                    <a class="btn btn-primary btn-block" role="button" href="/qiniu-sso/login/">以七牛 SSO 登录</a>
+                </div>
             {% elif cas_enabled %}
             <div class="form-group">
                 <a class="btn btn-primary btn-block" role="button" href="/cas/authenticate/">CAS认证登录</a>
             </div>
             {% endif %}
-            {% if dingding_enabled or oidc_enabled %}
+            {% if dingding_enabled or oidc_enabled or qiniu_sso_enabled or cas_enabled %}
                 <a data-toggle="collapse" href="#collapseExample" aria-expanded="false" aria-controls="collapseExample">
                   显示传统登录
                 </a>

@@ -14,6 +14,8 @@ IGNORE_URL = [
     "/oidc/logout/",
     "/dingding/callback/",
     "/dingding/authenticate/",
+    "/qiniu-sso/login/",
+    "/qiniu-sso/callback/",
     "/cas/authenticate/",
 ]
 

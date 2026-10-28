@@ -26,6 +26,13 @@ env = environ.Env(
     # 系统外部认证目前支持LDAP、OIDC、DINGDING三种，认证方式只能启用其中一种，如果启用多个，实际生效的只有一个，优先级LDAP > DINGDING > OIDC
     ENABLE_LDAP=(bool, False),
     ENABLE_OIDC=(bool, False),
+    ENABLE_QINIU_SSO=(bool, False),
+    QINIU_SSO_HOST=(str, "https://sso.qiniu.io"),
+    QINIU_SSO_CLIENT_ID=(str, ""),
+    QINIU_SSO_SECRET=(str, ""),
+    QINIU_SSO_REDIRECT_URI=(str, ""),
+    QINIU_SSO_ALLOWED_EMAIL_DOMAINS=(list, ["qiniu.com"]),
+    QINIU_SSO_REQUEST_TIMEOUT=(int, 5),
     ENABLE_DINGDING=(
         bool,
         False,
@@ -329,6 +336,17 @@ if ENABLE_OIDC:
 
     LOGIN_REDIRECT_URL = "/"
 
+# Qiniu SSO
+ENABLE_QINIU_SSO = env("ENABLE_QINIU_SSO", False)
+QINIU_SSO_HOST = env("QINIU_SSO_HOST", default="https://sso.qiniu.io")
+QINIU_SSO_CLIENT_ID = env("QINIU_SSO_CLIENT_ID", default="")
+QINIU_SSO_SECRET = env("QINIU_SSO_SECRET", default="")
+QINIU_SSO_REDIRECT_URI = env("QINIU_SSO_REDIRECT_URI", default="")
+QINIU_SSO_ALLOWED_EMAIL_DOMAINS = env(
+    "QINIU_SSO_ALLOWED_EMAIL_DOMAINS", default=["qiniu.com"]
+)
+QINIU_SSO_REQUEST_TIMEOUT = env("QINIU_SSO_REQUEST_TIMEOUT", default=5)
+
 # Dingding
 ENABLE_DINGDING = env("ENABLE_DINGDING", False)
 if ENABLE_DINGDING:
@@ -409,6 +427,7 @@ SUPPORTED_AUTHENTICATION = [
     ("LDAP", ENABLE_LDAP),
     ("DINGDING", ENABLE_DINGDING),
     ("OIDC", ENABLE_OIDC),
+    ("QINIU_SSO", ENABLE_QINIU_SSO),
     ("CAS", ENABLE_CAS),
 ]
 # 计算当前启用的外部认证方式数量
@@ -418,7 +437,7 @@ ENABLE_AUTHENTICATION_COUNT = len(
 if ENABLE_AUTHENTICATION_COUNT > 0:
     if ENABLE_AUTHENTICATION_COUNT > 1:
         logger.warning(
-            "系统外部认证目前支持LDAP、DINGDING、OIDC、CAS四种，认证方式只能启用其中一种，如果启用多个，实际生效的只有一个，优先级LDAP > DINGDING > OIDC > CAS"
+            "系统外部认证目前支持LDAP、DINGDING、OIDC、QINIU_SSO、CAS五种，认证方式只能启用其中一种，如果启用多个，实际生效的只有一个，优先级LDAP > DINGDING > OIDC > QINIU_SSO > CAS"
         )
     authentication = ""  # 默认为空
     for name, enabled in SUPPORTED_AUTHENTICATION:
