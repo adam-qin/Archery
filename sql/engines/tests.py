@@ -1719,6 +1719,14 @@ class MongoTest(TestCase):
         _ = self.engine.get_connection()
         mock_pymongo.MongoClient.assert_called_once()
 
+    @patch("sql.engines.mongo.pymongo")
+    def test_get_connection_with_srv_uri(self, mock_pymongo):
+        self.engine.host = 'mongodb+srv://cluster0.example.com'
+        self.engine.port = 27017
+        _ = self.engine.get_connection()
+        mock_pymongo.MongoClient.assert_called_once()
+        assert "mongodb+srv://cluster0.example.com" in str(mock_pymongo.MongoClient.call_args)
+
     @patch("sql.engines.mongo.MongoEngine.get_connection")
     def test_query(self, mock_get_connection):
         # TODO 正常查询还没做
@@ -1740,6 +1748,40 @@ class MongoTest(TestCase):
         db_list = self.engine.get_all_databases()
         self.assertIsInstance(db_list, ResultSet)
         # mock_get_connection.return_value.list_database_names.assert_called_once()
+
+    @patch("sql.engines.mongo.MongoEngine.exec_cmd")
+    def test_get_master(self, mock_exec_cmd):
+        mock_exec_cmd.return_value = '172.30.2.123:27017'
+        self.engine.get_master()
+        self.assertEqual(self.engine.host, '172.30.2.123')
+        self.assertEqual(self.engine.port, 27017)
+
+    @patch("sql.engines.mongo.MongoEngine.exec_cmd")
+    def test_get_master_with_srv_like_value(self, mock_exec_cmd):
+        self.engine.host = 'mongodb+srv://cluster0.example.com'
+        self.engine.port = 27017
+        mock_exec_cmd.return_value = 'cluster0.example.com'
+        self.engine.get_master()
+        self.assertEqual(self.engine.host, 'mongodb+srv://cluster0.example.com')
+        self.assertEqual(self.engine.port, 27017)
+
+    @patch("sql.engines.mongo.MongoEngine.exec_cmd")
+    def test_get_master_ignores_bad_text(self, mock_exec_cmd):
+        self.engine.host = 'some_host'
+        self.engine.port = 3306
+        mock_exec_cmd.return_value = 'TypeError: list index out of range'
+        self.engine.get_master()
+        self.assertEqual(self.engine.host, 'some_host')
+        self.assertEqual(self.engine.port, 3306)
+
+    @patch("sql.engines.mongo.MongoEngine.exec_cmd")
+    def test_get_master_ignores_plain_host_text(self, mock_exec_cmd):
+        self.engine.host = 'mongodb+srv://cluster0.example.com'
+        self.engine.port = 27017
+        mock_exec_cmd.return_value = 'cluster0.example.com'
+        self.engine.get_master()
+        self.assertEqual(self.engine.host, 'mongodb+srv://cluster0.example.com')
+        self.assertEqual(self.engine.port, 27017)
 
     @patch("sql.engines.mongo.MongoEngine.get_connection")
     def test_get_all_tables(self, mock_get_connection):

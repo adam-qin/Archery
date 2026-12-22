@@ -8,6 +8,7 @@ import subprocess
 import simplejson as json
 import datetime
 import tempfile
+from urllib.parse import quote, urlsplit, urlunsplit
 from bson.son import SON
 from bson import json_util
 from pymongo.errors import OperationFailure
@@ -283,6 +284,44 @@ class MongoEngine(EngineBase):
     warning = None
     methodStr = None
 
+    def _is_uri_host(self):
+        return isinstance(self.host, str) and self.host.startswith(("mongodb://", "mongodb+srv://"))
+
+    def _build_mongo_target(self, auth_db):
+        if not self._is_uri_host():
+            return f"{self.host}:{self.port}/{auth_db}"
+        split_result = urlsplit(self.host)
+        netloc = split_result.netloc
+        if self.user and self.password and "@" not in netloc:
+            netloc = f"{quote(self.user, safe='')}:{quote(self.password, safe='')}@{netloc}"
+        path = split_result.path or ""
+        if not path or path == "/":
+            path = f"/{auth_db}"
+        return urlunsplit((split_result.scheme, netloc, path, split_result.query, split_result.fragment))
+
+    def _build_mongo_client_uri(self, db_name=None):
+        if not self._is_uri_host():
+            return None
+        split_result = urlsplit(self.host)
+        netloc = split_result.netloc
+        if self.user and self.password and "@" not in netloc:
+            netloc = f"{quote(self.user, safe='')}:{quote(self.password, safe='')}@{netloc}"
+        path = split_result.path or ""
+        if db_name:
+            path = f"/{db_name}"
+        elif not path or path == "/":
+            path = f"/{self.instance.db_name or 'admin'}"
+        return urlunsplit((split_result.scheme, netloc, path, split_result.query, split_result.fragment))
+
+    def _build_auth_options(self):
+        if self._is_uri_host():
+            return ""
+        if self.user and self.password:
+            return "-u {uname} -p '{password}'".format(
+                uname=self.user, password=self.password
+            )
+        return ""
+
     def test_connection(self):
         return self.get_all_databases()
 
@@ -360,39 +399,52 @@ class MongoEngine(EngineBase):
             "auth_db": auth_db,
             "slave_ok": slave_ok,
         }
+        common_params["target"] = self._build_mongo_target(auth_db)
         if is_load:
             cmd_template = (
-                "{mongo} --quiet {auth_options} {host}:{port}/{auth_db} <<\\EOF\n"
+                "{mongo} --quiet {auth_options} {target} <<\\EOF\n"
                 "db=db.getSiblingDB('{db_name}');{slave_ok}load('{tempfile_}')\nEOF"
             )
             # 长度超限使用loadjs的方式运行，使用临时文件
             common_params["tempfile_"] = tempfile_
         else:
             cmd_template = (
-                "{mongo} --quiet {auth_options} {host}:{port}/{auth_db} <<\\EOF\n"
+                "{mongo} --quiet {auth_options} {target} <<\\EOF\n"
                 "db=db.getSiblingDB('{db_name}');{slave_ok}{sql}\nEOF"
             )
             # 长度不超限直接mongo shell，无需临时文件
             common_params["sql"] = sql
-        # 如果有账号密码，则添加选项
-        if self.user and self.password:
-            common_params["auth_options"] = "-u {uname} -p '{password}'".format(
-                uname=self.user, password=self.password
-            )
-        else:
-            common_params["auth_options"] = ""
+        # 如果有账号密码，则添加选项；URI 场景下凭据已写入 target
+        common_params["auth_options"] = self._build_auth_options()
         return cmd_template.format(**common_params)
 
     def get_master(self):
         """获得主节点的port和host"""
 
         sql = "rs.isMaster().primary"
-        master = self.exec_cmd(sql)
-        if master != "undefined" and master.find("TypeError") >= 0:
-            sp_host = master.replace('"', "").split(":")
-            self.host = sp_host[0]
-            self.port = int(sp_host[1])
-        # return master
+        master = (self.exec_cmd(sql) or "").strip()
+        # 空、undefined 直接返回，不更新 host/port
+        if not master or master == "undefined":
+            return
+        # URI 场景下保持原始连接串，不要把 host/port 改成裸地址
+        if self._is_uri_host():
+            return
+        # 明显是错误/异常信息的情况，直接忽略，避免炸 worker
+        lower = master.lower()
+        if any(x in lower for x in ["error", "exception", "typeerror", "failed"]):
+            logger.warning(f"Mongo get_master 返回异常内容: {master}")
+            return
+        # 正常 host:port 场景
+        parts = master.replace('"', "").split(":", 1)
+        if len(parts) >= 2 and parts[0] and parts[1]:
+            self.host = parts[0]
+            try:
+                self.port = int(parts[1])
+            except ValueError:
+                logger.warning(f"Mongo get_master 端口解析失败: {master}")
+        else:
+            # 没有冒号或格式不对，也不要抛异常
+            logger.warning(f"Mongo get_master 返回非 host:port 格式: {master}")
 
     def get_slave(self):
         """获得从节点的port和host"""
@@ -807,7 +859,17 @@ class MongoEngine(EngineBase):
     def get_connection(self, db_name=None):
         self.db_name = db_name or self.instance.db_name or "admin"
         auth_db = self.instance.db_name or "admin"
-        if self.user and self.password:
+        if self._is_uri_host():
+            client_uri = self._build_mongo_client_uri(db_name=self.db_name)
+            if self.user and self.password and client_uri and "@" not in client_uri.split("//", 1)[-1]:
+                client_uri = self._build_mongo_target(self.db_name)
+            self.conn = pymongo.MongoClient(
+                client_uri,
+                authSource=auth_db,
+                connect=True,
+                connectTimeoutMS=10000,
+            )
+        elif self.user and self.password:
             self.conn = pymongo.MongoClient(
                 self.host,
                 self.port,
