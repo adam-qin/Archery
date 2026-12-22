@@ -100,7 +100,7 @@ def _email_to_username(email):
     username = email.split("@", 1)[0]
     if not username or username.lower() in {"admin", "root"}:
         raise QiniuSSOError("SSO user mapping is not allowed")
-    if len(username) > 150 or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for ch in username):
+    if len(username) > 150 or not all(ch.isalnum() or ch in ".-_" for ch in username):
         raise QiniuSSOError("invalid SSO username mapping")
     return username
 
@@ -124,11 +124,18 @@ def _fetch_user_email(encrypted_token):
     if not isinstance(body, dict) or body.get("code", 0) not in (0, None):
         raise QiniuSSOError("Qiniu SSO user info rejected")
     data = body.get("data") if isinstance(body.get("data"), dict) else body
-    account = str(data.get("email") or "").strip().lower().split("@", 1)[0]
-    domains = {str(item).strip().lower() for item in getattr(settings, "QINIU_SSO_ALLOWED_EMAIL_DOMAINS", []) if str(item).strip()}
-    if not account or "qiniu.com" not in domains:
+    raw_email = str(data.get("email") or "").strip().lower()
+    if "@" not in raw_email:
         raise QiniuSSOError("Qiniu SSO email is not allowed")
-    email = f"{account}@qiniu.com"
+    account, domain = raw_email.rsplit("@", 1)
+    domains = {
+        str(item).strip().lower().lstrip("@")
+        for item in getattr(settings, "QINIU_SSO_ALLOWED_EMAIL_DOMAINS", [])
+        if str(item).strip()
+    }
+    if not account or not domain or domain not in domains:
+        raise QiniuSSOError("Qiniu SSO email is not allowed")
+    email = f"{account}@{domain}"
     if len(email) > 320:
         raise QiniuSSOError("Qiniu SSO email is not allowed")
     return email
